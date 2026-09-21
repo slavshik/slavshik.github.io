@@ -104,25 +104,61 @@ function latticeHash(x: number, y: number, seed: number): number {
 	return n - Math.floor(n);
 }
 
-function cellNoise(u: number, v: number, cells: number, seed: number): number {
-	const x = u * cells;
-	const y = v * cells;
-	const xi = Math.floor(x);
-	const yi = Math.floor(y);
-	let best = 4;
-	for (let j = -1; j <= 1; j++) {
-		for (let i = -1; i <= 1; i++) {
-			const cx = xi + i;
-			const cy = yi + j;
-			const wx = ((cx % cells) + cells) % cells;
-			const wy = ((cy % cells) + cells) % cells;
-			const fx = cx + latticeHash(wx, wy, seed);
-			const fy = cy + latticeHash(wx, wy, seed + 11);
-			const d = (fx - x) * (fx - x) + (fy - y) * (fy - y);
-			if (d < best) best = d;
-		}
+function cellNoise(cells: number, seed: number): (u: number, v: number) => number {
+	if (!Number.isInteger(cells)) {
+		return (u, v) => {
+			const x = u * cells;
+			const y = v * cells;
+			const xi = Math.floor(x);
+			const yi = Math.floor(y);
+			let best = 4;
+			for (let j = -1; j <= 1; j++)
+				for (let i = -1; i <= 1; i++) {
+					const cx = xi + i;
+					const cy = yi + j;
+					const wx = ((cx % cells) + cells) % cells;
+					const wy = ((cy % cells) + cells) % cells;
+					const fx = cx + latticeHash(wx, wy, seed);
+					const fy = cy + latticeHash(wx, wy, seed + 11);
+					const d = (fx - x) * (fx - x) + (fy - y) * (fy - y);
+					if (d < best) best = d;
+				}
+			return Math.min(1, Math.sqrt(best));
+		};
 	}
-	return Math.min(1, Math.sqrt(best));
+	// Точки ячеек одинаковы для всех текселей. Считаем синусы один раз на
+	// ячейку, а не по 18 раз на каждый тексель каждого масштаба.
+	// Float64 сохраняет точность прежнего расчёта и сам рисунок зерна.
+	// По соседней ячейке за краями плитки; cells бывает дробным в Look Lab.
+	const size = Math.ceil(cells) + 2;
+	const points = new Float64Array(size * size * 2);
+	for (let y = -1; y < size - 1; y++)
+		for (let x = -1; x < size - 1; x++) {
+			const i = ((y + 1) * size + x + 1) * 2;
+			const wx = ((x % cells) + cells) % cells;
+			const wy = ((y % cells) + cells) % cells;
+			points[i] = x + latticeHash(wx, wy, seed);
+			points[i + 1] = y + latticeHash(wx, wy, seed + 11);
+		}
+	return (u, v) => {
+		const x = u * cells;
+		const y = v * cells;
+		const xi = Math.floor(x);
+		const yi = Math.floor(y);
+		let best = 4;
+		for (let j = -1; j <= 1; j++) {
+			for (let i = -1; i <= 1; i++) {
+				const cx = xi + i;
+				const cy = yi + j;
+				const p = ((cy + 1) * size + cx + 1) * 2;
+				const fx = points[p]!;
+				const fy = points[p + 1]!;
+				const d = (fx - x) * (fx - x) + (fy - y) * (fy - y);
+				if (d < best) best = d;
+			}
+		}
+		return Math.min(1, Math.sqrt(best));
+	};
 }
 
 /**
@@ -144,14 +180,13 @@ export function grainTexture(spec: GrainSpec): THREE.CanvasTexture {
 	const ctx = c.getContext('2d')!;
 
 	const h = new Float32Array(S * S);
+	const coarse = cellNoise(spec.cells, 1);
+	const fine = cellNoise(spec.cells * 2, 5);
 	for (let y = 0; y < S; y++) {
 		for (let x = 0; x < S; x++) {
 			const u = x / S;
 			const v = y / S;
-			h[y * S + x] =
-				cellNoise(u, v, spec.cells, 1) * 0.6 +
-				cellNoise(u, v, spec.cells * 2, 5) * 0.28 +
-				latticeHash(x, y, 17) * 0.12;
+			h[y * S + x] = coarse(u, v) * 0.6 + fine(u, v) * 0.28 + latticeHash(x, y, 17) * 0.12;
 		}
 	}
 

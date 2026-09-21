@@ -142,6 +142,15 @@ describe('вилку держат', () => {
 
 		expect(w.state.y).toBeGreaterThan(HALF_H + 0.3);
 		expect(w.state.grounded).toBe(false);
+		expect(w.plug.tension).toBeGreaterThan(0);
+
+		// Отпустили после подъёма — вернулся на пол и заснул у дома.
+		w.plug.active = false;
+		for (let i = 0; i < 2400 && !w.state.sleeping; i++) stepWorld(w, FIXED);
+		expect(w.state.sleeping).toBe(true);
+		expect(w.state.grounded).toBe(true);
+		expect(w.state.y).toBeCloseTo(HALF_H, 2);
+		expect(w.state.x).toBeCloseTo(w.env.homeX, 2);
 	});
 
 	it('тянут за угол, поэтому корпус ещё и кренится', () => {

@@ -116,12 +116,35 @@ function stripHtmlComments(): Plugin {
 	};
 }
 
+// GLSL хранится строками: JS-минификатор оставляет внутри них даже длинные
+// комментарии. Убираем их только при сборке, сохраняя строки директив #include.
+function compactShaders(): Plugin {
+	return {
+		name: 'compact-shaders',
+		apply: 'build',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!id.endsWith('/src/tv/shaders.ts')) return;
+			return code.replace(/\/\* glsl \*\/\s*`([^`]*)`/g, (_, shader: string) => {
+				if (shader.includes('${')) throw new Error('GLSL must be a literal');
+				const compact = shader
+					.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+					.split('\n')
+					.map((line) => line.trim().replace(/[\t ]+/g, ' '))
+					.filter(Boolean)
+					.join('\n');
+				return JSON.stringify(compact);
+			});
+		},
+	};
+}
+
 // Четыре входа: сама страница и три стенда. Стенды собираются вместе с сайтом
 // нарочно — так они не могут разойтись с продакшеном, а lab/tv.html и
 // lab/look.html импортируют ровно тот же исходник телевизора, что и главная.
 export default defineConfig({
 	base: '/',
-	plugins: [hitMock(), stripHtmlComments()],
+	plugins: [hitMock(), stripHtmlComments(), compactShaders()],
 	build: {
 		// es2022 сам по себе — не про браузеры, а про год, и Safari до 16.4
 		// от него отваливался целиком: three объявляет свои классы через

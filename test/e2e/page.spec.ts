@@ -49,71 +49,64 @@ test.describe('страница', () => {
 		await expect(page.locator('html')).not.toHaveClass(/tv-on/);
 	});
 
-	test('с ?aqa=1 акцент дневной — иначе эталоны жили бы по часам', async ({ page }) => {
+	test('акцент, переключение темы и ссылки работают без телевизора', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
 		await page.goto('/?aqa=1');
-		await settle(page);
-
+		const root = page.locator('html');
 		const accent = await page.evaluate(() =>
 			getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
 		);
 		expect(accent).toBe(DAY_ACCENT);
-	});
-
-	test('ничего не тянется со стороны', async ({ page }) => {
-		const external: string[] = [];
-		page.on('request', (r) => {
-			const url = new URL(r.url());
-			if (url.hostname !== '127.0.0.1' && url.protocol !== 'data:') external.push(r.url());
-		});
-
-		await page.goto('/?aqa=1');
-		await page.waitForSelector('html[data-tv="ready"]');
-
-		expect(external).toEqual([]);
-	});
-
-	test('кнопка темы появляется только с JS', async ({ page }) => {
-		await page.goto('/?aqa=1');
-		await settle(page);
-		await expect(page.locator('#theme')).toBeVisible();
-	});
-
-	test('ссылки на месте и кликабельны', async ({ page }) => {
-		await page.goto('/?aqa=1');
-		await settle(page);
-
+		await page.locator('#theme').click();
+		await expect(root).toHaveAttribute('data-theme', 'dark');
+		await page.reload();
+		await expect(root).toHaveAttribute('data-theme', 'dark');
+		await page.locator('#theme').click();
+		await expect(root).not.toHaveAttribute('data-theme');
+		expect(await page.evaluate(() => localStorage.getItem('theme'))).toBeNull();
 		const hrefs = await page
 			.locator('nav a')
 			.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
-		// CV лежит на своём же домене, и ссылка на него относительная —
-		// проверяем её разрешённой, чтобы «/cv» не уехало однажды на чужой хост.
-		const origin = new URL(page.url()).origin;
 		expect(hrefs).toEqual([
 			'https://www.linkedin.com/in/slavshik',
-			`${origin}/cv`,
+			`${new URL(page.url()).origin}/cv`,
 			'https://github.com/slavshik',
 			'https://instagram.com/slavshik',
 			'mailto:slavshik@me.com',
 		]);
 	});
+
+	test('страница работает без JavaScript', async ({ browser, baseURL }) => {
+		const context = await browser.newContext({ javaScriptEnabled: false });
+		try {
+			const page = await context.newPage();
+			await page.goto(baseURL!);
+			await expect(page.locator('h1')).toBeVisible();
+			await expect(page.locator('nav a')).toHaveCount(5);
+			await expect(page.locator('#theme')).toBeHidden();
+			await expect(page.locator('#tv-stage canvas')).toHaveCount(0);
+		} finally {
+			await context.close();
+		}
+	});
 });
 
-test.describe('телевизор', () => {
-	test('приходит сам, без ключей, и докладывает о готовности', async ({ page }) => {
-		await page.goto('/?aqa=1');
-		await page.waitForSelector('html[data-tv="ready"]');
-
-		await expect(page.locator('#tv-stage canvas')).toHaveCount(1);
-		await expect(page.locator('html')).toHaveClass(/tv-on/);
+test('телевизор приходит сам, не ходит наружу и не закрывает ссылки', async ({ page }) => {
+	const external: string[] = [];
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	page.on('request', (r) => {
+		const url = new URL(r.url());
+		if (url.hostname !== '127.0.0.1' && url.protocol !== 'data:') external.push(r.url());
 	});
-
-	test('канвас не перехватывает клики по ссылкам', async ({ page }) => {
-		await page.goto('/?aqa=1');
-		await page.waitForSelector('html[data-tv="ready"]');
-
-		const stage = page.locator('#tv-stage');
-		await expect(stage).toHaveCSS('pointer-events', 'none');
-	});
+	await page.goto('/?aqa=1');
+	await page.waitForSelector('html[data-tv="ready"]');
+	await expect(page.locator('#tv-stage canvas')).toHaveCount(1);
+	await expect(page.locator('html')).toHaveClass(/tv-on/);
+	await expect(page.locator('#tv-stage')).toHaveCSS('pointer-events', 'none');
+	await page.locator('nav a').first().click({ trial: true });
+	expect(external).toEqual([]);
+	expect(errors).toEqual([]);
 });
 
 // Тег @shot отбирает эти тесты в три оконных проекта; всё остальное

@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
  * «открылся», но и что ползунок доходит до геометрии.
  */
 
-test('стенд облика живой', async ({ page }) => {
+test('стенд облика живой, ползунок формы пересобирает модель', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('console', (m) => {
 		if (m.type() === 'error') errors.push(m.text());
@@ -20,17 +20,6 @@ test('стенд облика живой', async ({ page }) => {
 	// Ползунки строятся из схемы над спекой: нет их — не собралась панель
 	expect(await page.locator('input[type="range"]').count()).toBeGreaterThan(50);
 	expect(await page.locator('input[type="color"]').count()).toBeGreaterThan(5);
-
-	await expect(page.locator('#err')).toHaveText('');
-	expect(errors).toEqual([]);
-});
-
-test('ползунок формы пересобирает модель', async ({ page }) => {
-	const errors: string[] = [];
-	page.on('pageerror', (e) => errors.push(String(e)));
-
-	await page.goto('/lab/look.html');
-	await page.waitForSelector('#stage canvas');
 
 	// Телеметрия печатает число треугольников — по нему и видно пересборку
 	const tris = async (): Promise<number> => {
@@ -46,6 +35,7 @@ test('ползунок формы пересобирает модель', async 
 	await seg.fill('14');
 
 	await expect.poll(tris).toBeGreaterThan(before);
+	await expect(page.locator('#err')).toHaveText('');
 	expect(errors).toEqual([]);
 });
 
