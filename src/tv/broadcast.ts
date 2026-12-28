@@ -41,6 +41,38 @@ function makeVideoEl(): HTMLVideoElement {
 	return v;
 }
 
+/**
+ * Средний цвет кадра — им трубка светит на рамку. Кадр ужимается до 4×4, и
+ * усредняет его сам браузер. null — кадра ещё нет или прочесть его нельзя:
+ * свет остаётся прежним.
+ */
+const PROBE = 4;
+let probe: CanvasRenderingContext2D | null = null;
+export function averageColor(source: CanvasImageSource, out: THREE.Color): THREE.Color | null {
+	try {
+		if (!probe) {
+			const c = document.createElement('canvas');
+			c.width = c.height = PROBE;
+			probe = c.getContext('2d', { willReadFrequently: true });
+		}
+		if (!probe) return null;
+		probe.drawImage(source, 0, 0, PROBE, PROBE);
+		const d = probe.getImageData(0, 0, PROBE, PROBE).data;
+		let r = 0;
+		let g = 0;
+		let b = 0;
+		for (let i = 0; i < d.length; i += 4) {
+			r += d[i]!;
+			g += d[i + 1]!;
+			b += d[i + 2]!;
+		}
+		const n = PROBE * PROBE * 255;
+		return out.setRGB(r / n, g / n, b / n, THREE.SRGBColorSpace);
+	} catch {
+		return null;
+	}
+}
+
 /* ── Тюнер ──────────────────────────────────────────────────────────────
  *
  * Переключение канала должно быть мгновенным: пнули телевизор — картинка

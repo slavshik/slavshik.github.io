@@ -181,6 +181,7 @@
 
     import { CAM_DIST, FOV } from '/src/tv/constants.ts';
     import { LOOK } from '/src/tv/look.ts';
+    import { averageColor } from '/src/tv/broadcast.ts';
     import { buildCabinet, buildMaterials } from '/src/tv/cabinet.ts';
     import { createLighting } from '/src/tv/lighting.ts';
     import { readPalette } from '/src/tv/palette.ts';
@@ -371,9 +372,15 @@
       cab.screenGlass.scale.y = 1;
       cab.screenMat.uniforms.uIntensity.value = 1;
       cab.glow.intensity = spec.screenEffects.lightSpillIntensity;
+      const glass = spec.shape.screen.window;
+      cab.glassMat.uniforms.uPower.value = dark ? glass.night : glass.day;
       if (previewTexture) {
         cab.screenMat.uniforms.uTex.value = previewTexture;
         cab.screenMat.uniforms.uTexMix.value = 1;
+        // Тот же отсвет, что в проде: цвет — с самой картинки
+        averageColor(previewTexture.image, cab.glow.color);
+        const { day, night } = spec.screenEffects.pictureSpill;
+        cab.glow.intensity = dark ? night : day;
       }
       root.add(cab.tilt);
       applyView();
@@ -419,7 +426,9 @@
         ['насыщенность', 'screenEffects.saturation', 0.8, 1.2],
         ['#', 'цвет сияния', 'screenEffects.glowColor'],
         ['край стекла', 'screenEffects.glassEdgeIntensity', 0, 1],
-        ['свет на рамке', 'screenEffects.lightSpillIntensity', 0, 1],
+        ['снег на рамке', 'screenEffects.lightSpillIntensity', 0, 1],
+        ['фото на рамке день', 'screenEffects.pictureSpill.day', 0, 3],
+        ['фото на рамке ночь', 'screenEffects.pictureSpill.night', 0, 3],
       ]],
       ['рамка', false, [
         ['ширина', 'shape.bezel.w', 0.4, 1.1],
@@ -441,27 +450,40 @@
         ['крутизна', 'shape.screen.power', 0.2, 2],
         ['глубина Z', 'shape.screen.z', 0.2, 0.6],
 		['стекло зазор', 'shape.screen.glassOffset', 0.001, 0.025],
-		['#', 'стекло цвет', 'shape.screen.glassColor'],
-		['стекло шерох.', 'shape.screen.glassRoughness', 0, 0.5],
-		['стекло прозрач.', 'shape.screen.glassOpacity', 0, 0.6],
-		['стекло IOR', 'shape.screen.glassIor', 1, 2.33],
-        ['отражение стекла', 'shape.screen.glassReflectionIntensity', 0, 4],
+        ['стекло IOR', 'shape.screen.glassIor', 1, 2.33],
+        ['кромка отступ', 'shape.screen.border.inset', 0, 0.06],
+        ['кромка мягкость', 'shape.screen.border.soft', 0.001, 0.05],
+        ['спад к углам', 'shape.screen.border.corner', 0, 0.5],
+        ['#', 'окно цвет', 'shape.screen.window.color'],
+        ['окно день', 'shape.screen.window.day', 0, 20],
+        ['окно ночь', 'shape.screen.window.night', 0, 20],
+        ['окно X', 'shape.screen.window.x', -1.5, 1.5],
+        ['окно Y', 'shape.screen.window.y', -1.5, 1.5],
+        ['окно ширина', 'shape.screen.window.w', 0, 0.6],
+        ['окно высота', 'shape.screen.window.h', 0, 0.6],
+        ['переплёт', 'shape.screen.window.bar', 0, 0.05],
+        ['окно мягкость', 'shape.screen.window.soft', 0.001, 0.1],
+      ]],
+      ['щели на боку', false, [
+        ['число', 'shape.vents.count', 0, 10, 1],
+        ['шаг', 'shape.vents.gap', 0.02, 0.1],
+        ['ширина', 'shape.vents.w', 0.005, 0.05],
+        ['высота', 'shape.vents.h', 0.05, 0.55],
+        ['сдвиг Y', 'shape.vents.y', -0.2, 0.2],
+        ['сдвиг Z', 'shape.vents.z', -0.2, 0.2],
       ]],
       ['свечение', false, [
         ['лампа Z', 'shape.glow.z', 0.3, 1],
         ['лампа радиус', 'shape.glow.dist', 0.2, 3],
         ['лампа спад', 'shape.glow.decay', 0, 4],
       ]],
-      ['шероховатость корпуса', false, [
+      ['потёртости', false, [
         ['потёртости пластика', 'grain.wear.strength', 0, 1],
         ['микрорельеф царапин', 'grain.wear.normalScale', 0, 0.5],
         ['число царапин', 'grain.wear.count', 0, 100, 1],
         ['длина царапин', 'grain.wear.length', 0.02, 0.3],
         ['толщина царапин', 'grain.wear.width', 0.3, 2],
-        ['сила рельефа', 'grain.scale', 0, 1.2],
         ['крутизна', 'grain.relief', 0, 6],
-        ['мелкость зерна', 'grain.cells', 6, 64],
-        ['повторов', 'grain.repeat', 1, 10],
       ]],
       ['блюдце и винт', false, [
         ['радиус', 'shape.dish.r', 0.05, 0.35],
@@ -748,17 +770,18 @@
       panel.append(actions, dump);
     }
 
-    // Экран с шейдером и аддитивное пятно экспортёры не понимают: на время
-    // экспорта люминофор прячется, а физическое стекло остаётся.
+    // Экран и стекло — свои шейдеры, экспортёры их не понимают: на время
+    // экспорта прячутся оба, и в файл уезжает корпус с рамкой.
     async function withExportable(fn) {
 	  const wasScreenVisible = cab.screen.visible;
 	  cab.screen.visible = false;
+	  cab.screenGlass.visible = false;
 	  // Гало-меша больше нет: сияние делает пост-обработка, а стенд облика
 	  // рисует корпус без неё — экспорту в GLB/USDZ она всё равно не нужна.
       try {
         return await fn();
       } finally {
-		cab.screen.visible = wasScreenVisible;
+		cab.screen.visible = cab.screenGlass.visible = wasScreenVisible;
       }
     }
 
@@ -818,7 +841,9 @@
       if (!frozen) requestRender();
 
       frames++;
-      if (now - hudAt > 500) {
+      // В Frozen mode кадров мало, и следующего можно не дождаться: телеметрия
+      // обязана отразить каждый.
+      if (frozen || now - hudAt > 500) {
         const info = renderer.info.render;
         hud.textContent =
           `fps ${Math.round((frames * 1000) / (now - hudAt))}\n` +

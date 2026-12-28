@@ -7,7 +7,7 @@
 
   <!-- Исходник для /og.png (1200×630). Держится в репозитории, чтобы карточку
        можно было перегенерировать, а не искать потом, чем она была сделана.
-       Рендер: см. комментарий внизу файла.
+       Рендер: make og.
 
        Акцент взят дневной и зашит намертво — по той же логике, что в
        favicon.svg: картинка статична, время суток ей не передать. -->
@@ -73,10 +73,13 @@
       margin: 0;
     }
 
+    #tv-stage { position: absolute; inset: 0; }
+    #tv-stage canvas { display: block; width: 100%; height: 100%; }
+
     /* Домен — единственный моноширинный элемент, как и ссылки на странице */
     .domain {
       position: absolute;
-      right: 92px;
+      left: 92px;
       bottom: 68px;
       font-family: var(--mono);
       font-size: 23px;
@@ -94,17 +97,29 @@
 
   <span class="domain">slavshik.me</span>
 
-  <!-- Перегенерировать карточку:
+  <!-- Настоящий телевизор, тот же src/tv, что и на странице: карточка не
+       может разойтись с тем, что по ссылке. Неподвижный режим — чтобы одна и
+       та же версия давала одну и ту же картинку.
 
-       NODE_PATH=/opt/node22/lib/node_modules node -e "
-       const { chromium } = require('playwright');
-       (async () => {
-         const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-         const p = await b.newPage({ viewport: { width: 1200, height: 630 } });
-         await p.goto('file://' + process.cwd() + '/lab/og.html');
-         await p.screenshot({ path: 'og.png' });
-         await b.close();
-       })();"
-  -->
+       Раскладка ставит его по-страничному: мелко, у правого края заголовка.
+       На карточке он герой, поэтому размер и место переопределены здесь.
+
+       Перегенерировать: make og -->
+  <div id="tv-stage"></div>
+  <script type="module">
+    import { mount } from '/src/tv/index.ts';
+
+    const { internals: tv } = mount(document.getElementById('tv-stage'), {
+      frozen: true,
+      forceDark: false,
+    });
+    tv.rig.scale.multiplyScalar(2.1);
+    // Место — в пикселях карточки: середина корпуса по X и пол под ножками.
+    const world = (2 * Math.tan((tv.camera.fov * Math.PI) / 360) * tv.camera.position.z) / 630;
+    tv.rig.position.x = (905 - 600) * world - tv.state.x * tv.rig.scale.x;
+    tv.rig.position.y = (315 - 372) * world;
+    tv.render();
+    document.documentElement.dataset.tv = 'ready';
+  </script>
 </body>
 </html>

@@ -163,6 +163,16 @@ nav a:focus-visible .icon {
 	color: var(--muted);
 }
 
+/* Видно скринридеру, не видно на экране */
+.sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 /* Две ссылки в одной строке — LinkedIn и CV. Флексом, а не пробелом между
    тегами: пробел в разметке съедается, а разъезд по базовой линии у значка и
    голого текста пришлось бы подпирать отдельно. Запятая своим тегом, чтобы не

@@ -42,7 +42,9 @@ A one-page personal site with a television on it. The page is the primary subjec
 
 **Look**: The Television's shape, materials and lighting — everything about how it looks, as opposed to how it behaves. Lives as numbers in one spec, which the cabinet and the lights are built from. _Avoid_: style, appearance, design, geometry, the mesh
 
-**Snow**: The white noise on the Television's screen. The screen shows nothing else. _Avoid_: static, noise, signal, picture
+**Snow**: The white noise on the Television's screen. What the screen shows whenever there is no Broadcast, and always while the Television is in the air. _Avoid_: static, noise, signal
+
+**Broadcast**: A short silent clip playing on the Television's screen. Decoration of a decoration: any failure to get one ends in Snow, never in an error. A visitor's shove, not a bounce, brings the next one. _Avoid_: video, stream, picture
 
 **Flash**: A brief brightening of the Snow when the Television is struck or thrown. _Avoid_: pulse, blink, glow spike
 

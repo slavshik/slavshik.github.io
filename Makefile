@@ -118,9 +118,12 @@ lint: ## Только линтер
 	npm run lint
 
 og: build ## Перегенерировать og.png из lab/og.html
+	@npx vite preview --port 4174 --strictPort >/dev/null & server=$$!; \
+	trap 'kill $$server' EXIT; \
 	npx playwright screenshot \
 	  --viewport-size=1200,630 \
-	  "file://$(CURDIR)/dist/lab/og.html" public/og.png
+	  --wait-for-selector='html[data-tv=ready]' \
+	  "http://localhost:4174/lab/og.html" public/og.png
 	@echo "og.png перерисован — проверь глазами перед коммитом"
 
 sitemap: ## Проставить в sitemap.xml сегодняшнюю дату

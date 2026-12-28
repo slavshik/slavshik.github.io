@@ -141,10 +141,10 @@ test('экран декодирует видео как sRGB и сохраняе
  * отвёрнута от камеры. Ореола больше нет — ни в спеке, ни в коде, — и от той
  * проверки осталось то, что от него не зависело и больше нигде не
  * проверяется: шкала яркости через шейдер экрана (эталоны ловят на ней одну
- * точку, а не монотонность) и отражение среды в стекле — единственное, что
- * отличает стекло от куска пластика, и единственный потребитель карты среды.
+ * точку, а не монотонность) и отражённое в стекле окно — единственное, что
+ * отличает стекло от куска пластика.
  */
-test('экран светлеет ступенями, а стекло отражает среду', async ({ page }) => {
+test('экран светлеет ступенями, а стекло отражает окно', async ({ page }) => {
 	await page.goto('/lab/tv.html');
 	await page.waitForSelector('#tv-stage canvas');
 	const result = await page.evaluate(() => {
@@ -198,12 +198,12 @@ test('экран светлеет ступенями, а стекло отраж
 			steps.push(sum);
 		}
 
-		const glass = I.parts.screenGlass.material as import('three').MeshPhysicalMaterial;
-		const reflectionStrength = glass.envMapIntensity;
+		const power = I.parts.glassMat.uniforms.uPower!;
+		const reflectionStrength = power.value as number;
 		const reflected = capture();
-		glass.envMapIntensity = 0;
+		power.value = 0;
 		const reflectionDelta = difference(reflected, capture());
-		glass.envMapIntensity = reflectionStrength;
+		power.value = reflectionStrength;
 
 		u.uTex!.value = original;
 		tex.dispose();
