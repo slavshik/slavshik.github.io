@@ -57,6 +57,9 @@ test.describe('страница', () => {
 			getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
 		);
 		expect(accent).toBe(DAY_ACCENT);
+		// Ник везде один и тот же: по имени ссылки обязано быть ясно, куда она
+		for (const name of ['LinkedIn: slavshik', 'GitHub: slavshik', 'Instagram: slavshik'])
+			await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 		await page.locator('#theme').click();
 		await expect(root).toHaveAttribute('data-theme', 'dark');
 		await page.reload();
