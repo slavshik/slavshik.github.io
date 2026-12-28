@@ -57,12 +57,27 @@ export interface ShapeSpec {
 		z: number;
 		/** Второй купол над люминофором: настоящее отражающее стекло. */
 		glassOffset: number;
-		glassColor: string;
-		glassRoughness: number;
-		glassOpacity: number;
 		glassIor: number;
-		glassReflectionIntensity: number;
+		/** Чёрная кромка трубки: отступ от проёма рамки, мягкость края, спад к углам. */
+		border: { inset: number; soft: number; corner: number };
+		/**
+		 * Окно комнаты, отражённое в стекле. x, y — куда смотрит отражённый луч
+		 * (стереографическая проекция, ноль — в камеру), w, h — полуразмеры там же.
+		 */
+		window: {
+			color: string;
+			day: number;
+			night: number;
+			x: number;
+			y: number;
+			w: number;
+			h: number;
+			bar: number;
+			soft: number;
+		};
 	};
+	/** Вентиляционные щели на боку. */
+	vents: { count: number; gap: number; w: number; h: number; y: number; z: number };
 	/** Свет трубки внутри корпуса. */
 	glow: { z: number; dist: number; decay: number };
 	dish: { r: number; squash: number; z: number; sink: number };
@@ -147,6 +162,8 @@ export interface ScreenEffectsSpec {
 	glowColor: string;
 	glassEdgeIntensity: number;
 	lightSpillIntensity: number;
+	/** Свет передачи на рамке: цвет берётся из самой картинки, здесь только сила. */
+	pictureSpill: { day: number; night: number };
 }
 
 export interface LookSpec {
@@ -165,6 +182,7 @@ export const LOOK: LookSpec = {
 		glowColor: '#79bfff',
 		glassEdgeIntensity: 0.65,
 		lightSpillIntensity: 0.22,
+		pictureSpill: { day: 0.35, night: 0.7 },
 	},
 	shape: {
 		// Углы скруглены крупно — главный приём игрушечного силуэта
@@ -191,12 +209,21 @@ export const LOOK: LookSpec = {
 			power: 0.8,
 			z: 0.41,
 			glassOffset: 0.006,
-			glassColor: '#8d999b',
-			glassRoughness: 0.025,
-			glassOpacity: 0.1305,
 			glassIor: 1.52,
-			glassReflectionIntensity: 2.4,
+			border: { inset: 0.012, soft: 0.012, corner: 0.14 },
+			window: {
+				color: '#eaf1ff',
+				day: 5,
+				night: 2.2,
+				x: -0.6,
+				y: 0.27,
+				w: 0.13,
+				h: 0.1,
+				bar: 0.008,
+				soft: 0.012,
+			},
 		},
+		vents: { count: 7, gap: 0.05, w: 0.02, h: 0.3, y: 0.02, z: -0.05 },
 		glow: { z: 1, dist: 0.907, decay: 0.58 },
 		dish: { r: 0.19, squash: 0.42, z: -0.03, sink: 0.012 },
 		screw: { rTop: 0.019, rBot: 0.026, h: 0.05, lift: 0.012 },
@@ -231,10 +258,13 @@ export const LOOK: LookSpec = {
 	materials: {
 		shell: {
 			color: '#b92330',
-			roughness: 0.46,
+			// Карта потёртостей домножает обе шероховатости примерно на 0.7. При
+			// 0.46 и 0.34 заливка собиралась на переднем углу в резкую полосу,
+			// похожую на царапину во всю высоту.
+			roughness: 0.66,
 			metalness: 0,
 			clearcoat: 0.18,
-			clearcoatRoughness: 0.34,
+			clearcoatRoughness: 0.5,
 			specularIntensity: 1,
 		}, // красный формованный пластик с мелкими следами использования
 		bezel: {

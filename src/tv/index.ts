@@ -17,7 +17,7 @@
 
 import * as THREE from 'three';
 
-import { createTuner, type Tuner } from './broadcast.js';
+import { averageColor, createTuner, type Tuner } from './broadcast.js';
 import {
 	CAM_DIST,
 	DEFAULTS,
@@ -199,6 +199,15 @@ export function mount(el: HTMLElement, opts: MountOptions = {}): TvInstance {
 	let texWanted = 0;
 	let channelReady = false;
 
+	// Свет передачи на рамке. Цвет снимается с кадра несколько раз в секунду,
+	// а не каждый кадр: чтение пикселей не бесплатно, а глаз ждёт от комнаты
+	// отсвета, а не стробоскопа. Между замерами цвет доезжает плавно.
+	const SPILL_EVERY = 0.25;
+	const snowSpill = new THREE.Color(LOOK.screenEffects.glowColor);
+	const pictureSpill = snowSpill.clone();
+	const spillTarget = snowSpill.clone();
+	let spillIn = 0;
+
 	/*
 	 * Захват синхронизации. Картинка не выцеловывается из шума плавно —
 	 * трубка ловит строку рывками: схватила, потеряла, схватила крепче.
@@ -350,7 +359,22 @@ export function mount(el: HTMLElement, opts: MountOptions = {}): TvInstance {
 		u.uRoll!.value = roll;
 		u.uTexMix!.value = texMix;
 		u.uIntensity!.value = ease + flashV;
-		tv.glow.intensity = (1 + flashV * 5) * LOOK.screenEffects.lightSpillIntensity * ease;
+
+		if (texMix > 0) {
+			spillIn -= dt;
+			if (spillIn <= 0) {
+				spillIn = SPILL_EVERY;
+				const source = (u.uTex!.value as THREE.Texture).image as CanvasImageSource;
+				averageColor(source, spillTarget);
+			}
+			// Неподвижный кадр один, доезжать ему некогда
+			pictureSpill.lerp(spillTarget, frozen ? 1 : 1 - Math.exp(-dt / 0.2));
+		}
+		const fx = LOOK.screenEffects;
+		const lit = pal.dark ? fx.pictureSpill.night : fx.pictureSpill.day;
+		const spill = fx.lightSpillIntensity + (lit - fx.lightSpillIntensity) * texMix;
+		tv.glow.color.lerpColors(snowSpill, pictureSpill, texMix);
+		tv.glow.intensity = (1 + flashV * 5) * spill * ease;
 	}
 
 	/* ── Ввод ───────────────────────────────────────────────────────────── */
@@ -436,7 +460,8 @@ export function mount(el: HTMLElement, opts: MountOptions = {}): TvInstance {
 		pal = readPalette(forceDark);
 		const accent = new THREE.Color(pal.accent);
 		(tv.screenMat.uniforms.uAccent!.value as THREE.Color).copy(accent);
-		tv.glow.color.set(LOOK.screenEffects.glowColor);
+		const { day, night } = LOOK.shape.screen.window;
+		tv.glassMat.uniforms.uPower!.value = pal.dark ? night : day;
 		lighting.refresh(pal);
 		tv.body.traverse((o) => {
 			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;

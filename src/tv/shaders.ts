@@ -25,6 +25,9 @@ export const SCREEN_FRAG = /* glsl */ `
   uniform float uExposure, uSaturation, uGlassEdge;
   uniform sampler2D uTex;
   uniform bool uVideo;
+  // Половина проёма рамки и её радиус, затем кромка: отступ, мягкость, углы
+  uniform vec2 uScreen;
+  uniform vec3 uHole, uBorder;
 
   float hash(vec2 p) {
     p = fract(p * vec2(443.897, 441.423));
@@ -69,10 +72,13 @@ export const SCREEN_FRAG = /* glsl */ `
     float fade = 1.0 - smoothstep(1.0, 3.0, fwidth(ph));
     float scan = (1.0 - amp) + amp * sin(ph) * fade;
 
-    // Шум идёт до самого края стекла. Виньетка осталась только как намёк на
-    // толщину колбы — на последних процентах ширины, не больше.
-    vec2  c   = abs(uv - 0.5) * 2.0;
-    float vig = (1.0 - smoothstep(0.95, 1.02, c.x)) * (1.0 - smoothstep(0.94, 1.02, c.y));
+    // Чёрная кромка: люминофор у трубки кончается раньше, чем проём рамки.
+    // Считается по vUv, а не по сорванным uv: срыв кадра двигает картинку,
+    // а не стекло.
+    vec2  c   = (vUv - 0.5) * 2.0;
+    vec2  box = abs(c) * uScreen * 0.5 - (uHole.xy - uBorder.x) + (uHole.z - uBorder.x);
+    float rim = length(max(box, 0.0)) - (uHole.z - uBorder.x);
+    float vig = (1.0 - smoothstep(-uBorder.y, 0.0, rim)) * (1.0 - uBorder.z * dot(c, c));
 
     // Передача, если она пришла. Сэмплируется теми же uv, что и шум, — то
     // есть уже сорванными: срыв кадра рвёт картинку так же, как рвал снег.
@@ -100,12 +106,39 @@ export const SCREEN_FRAG = /* glsl */ `
     vec2 glass = abs(vUv - 0.5) * 2.0;
     float edge = smoothstep(0.78, 1.0, max(glass.x, glass.y));
     float grazing = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.0);
-    col += uGlowColor * uGlassEdge * edge * (0.2 + grazing) * dot(signal, vec3(0.2126, 0.7152, 0.0722));
+    col += uGlowColor * uGlassEdge * edge * (0.2 + grazing) * dot(signal, vec3(0.2126, 0.7152, 0.0722)) * vig;
     // Compress the combined picture and edge light, before impact intensity.
     vec3 shoulder = max(col - 0.75, vec3(0.0));
     col = min(col, vec3(0.75)) + shoulder / (1.0 + 4.0 * shoulder);
     gl_FragColor = vec4(col * uIntensity, 1.0);
 
+    #include <colorspace_fragment>
+  }
+`;
+
+/*
+ * Стекло: только то, что оно отражает, и складывается это с картинкой.
+ *
+ * Раньше тут был полупрозрачный физический материал, и его прозрачность
+ * гасила отражение вместе с самим стеклом: блика почти не было, зато на
+ * картинку ложилась серая вуаль. Окно считается формулой по отражённому
+ * лучу — ни карты среды, ни текстур, — и потому едет по куполу, когда
+ * телевизор кренится, а картинка под ним стоит.
+ */
+export const GLASS_FRAG = /* glsl */ `
+  varying vec3 vNormal, vView;
+  uniform vec3 uColor;
+  uniform vec4 uWindow;
+  uniform float uPower, uF0, uBar, uSoft;
+
+  void main() {
+    vec3 v = normalize(vView), n = normalize(vNormal);
+    vec3 r = reflect(-v, n);
+    vec2 p = abs(r.xy / (1.0 + max(r.z, -0.9)) - uWindow.xy);
+    vec2 pane = (1.0 - smoothstep(uWindow.zw - uSoft, uWindow.zw + uSoft, p))
+              * smoothstep(vec2(uBar), vec2(uBar + uSoft), p);
+    float fresnel = uF0 + (1.0 - uF0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    gl_FragColor = vec4(uColor * uPower * fresnel * pane.x * pane.y, 1.0);
     #include <colorspace_fragment>
   }
 `;

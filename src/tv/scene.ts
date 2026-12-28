@@ -22,6 +22,7 @@ export interface TvParts {
 	screen: THREE.Mesh;
 	screenMat: THREE.ShaderMaterial;
 	screenGlass: THREE.Mesh;
+	glassMat: THREE.ShaderMaterial;
 	glow: THREE.PointLight;
 	antennas: AntennaPart[];
 	proxy: THREE.Mesh;
@@ -365,6 +366,7 @@ export function buildTV(pal: Palette): TvParts {
 		screen: cab.screen,
 		screenMat: cab.screenMat,
 		screenGlass: cab.screenGlass,
+		glassMat: cab.glassMat,
 		glow: cab.glow,
 		antennas: cab.antennas,
 		proxy,

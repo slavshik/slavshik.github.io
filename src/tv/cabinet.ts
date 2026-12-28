@@ -11,7 +11,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 import type { BodyRole, GrainSpec, MaterialSpec, ScreenEffectsSpec, ShapeSpec } from './look.js';
 import type { Palette } from './palette.js';
-import { SCREEN_FRAG, SCREEN_VERT } from './shaders.js';
+import { GLASS_FRAG, SCREEN_FRAG, SCREEN_VERT } from './shaders.js';
 import { bezelMesh } from './bezel.js';
 
 export interface Disposable {
@@ -39,6 +39,7 @@ export interface Cabinet {
 	screenMat: THREE.ShaderMaterial;
 	/** Прозрачный отражающий купол поверх люминофора. */
 	screenGlass: THREE.Mesh;
+	glassMat: THREE.ShaderMaterial;
 	glow: THREE.PointLight;
 	antennas: AntennaPart[];
 	/** Вся антенная надстройка одним узлом: блюдце, винт и оба рожка. */
@@ -56,16 +57,25 @@ export function taperAt(z: number, spec: ShapeSpec): number {
 	return min + (1 - min) * THREE.MathUtils.smoothstep(z, spec.body.d * start, spec.body.d * end);
 }
 
+// Нормали пересчитываются формулой, а не computeVertexNormals: у
+// RoundedBoxGeometry нет индекса, и тот сделал бы каждый треугольник плоским —
+// скругление шло бы гранями.
 function taperShell(geo: THREE.BufferGeometry, spec: ShapeSpec): void {
 	const pos = geo.attributes.position!;
+	const nrm = geo.attributes.normal!;
+	const n = new THREE.Vector3();
+	const e = 1e-4;
 	for (let i = 0; i < pos.count; i++) {
+		const x = pos.getX(i);
+		const y = pos.getY(i);
 		const z = pos.getZ(i);
 		const k = taperAt(z, spec);
-		pos.setX(i, pos.getX(i) * k);
-		pos.setY(i, pos.getY(i) * k);
+		const slope = (taperAt(z + e, spec) - taperAt(z - e, spec)) / (2 * e);
+		pos.setXY(i, x * k, y * k);
+		n.fromBufferAttribute(nrm, i);
+		n.set(n.x / k, n.y / k, n.z - (slope / k) * (x * n.x + y * n.y)).normalize();
+		nrm.setXYZ(i, n.x, n.y, n.z);
 	}
-	pos.needsUpdate = true;
-	geo.computeVertexNormals();
 }
 
 // Стекло кинескопа: произведение двух квадратик — ровно форма реальной
@@ -294,6 +304,22 @@ export function buildCabinet(
 				uSaturation: { value: effects.saturation },
 				uGlowColor: { value: new THREE.Color(effects.glowColor) },
 				uGlassEdge: { value: effects.glassEdgeIntensity },
+				uScreen: { value: new THREE.Vector2(spec.screen.w, spec.screen.h) },
+				// Фаска рамки съедает проём с каждой стороны
+				uHole: {
+					value: new THREE.Vector3(
+						spec.bezel.holeW / 2 - spec.bezel.bevel,
+						spec.bezel.holeH / 2 - spec.bezel.bevel,
+						spec.bezel.holeR - spec.bezel.bevel,
+					),
+				},
+				uBorder: {
+					value: new THREE.Vector3(
+						spec.screen.border.inset,
+						spec.screen.border.soft,
+						spec.screen.border.corner,
+					),
+				},
 			},
 		}),
 	);
@@ -306,31 +332,25 @@ export function buildCabinet(
 	// Если рисовать блик прямо в сигнале, он ездит вместе с изображением и не
 	// реагирует ни на ракурс, ни на свет. Одна и та же геометрия гарантирует,
 	// что стекло повторяет кривизну трубки; малый сдвиг разводит поверхности.
+	const win = spec.screen.window;
 	const glassMat = keep(
-		new THREE.MeshPhysicalMaterial({
-			color: new THREE.Color(spec.screen.glassColor),
-			roughness: spec.screen.glassRoughness,
-			metalness: 0,
-			ior: spec.screen.glassIor,
-			envMapIntensity: spec.screen.glassReflectionIntensity,
-			specularIntensity: 1,
-			clearcoat: 1,
-			clearcoatRoughness: spec.screen.glassRoughness * 0.5,
+		new THREE.ShaderMaterial({
+			vertexShader: SCREEN_VERT,
+			fragmentShader: GLASS_FRAG,
+			uniforms: {
+				uColor: { value: new THREE.Color(win.color) },
+				uWindow: { value: new THREE.Vector4(win.x, win.y, win.w, win.h) },
+				uPower: { value: win.day },
+				uF0: { value: ((spec.screen.glassIor - 1) / (spec.screen.glassIor + 1)) ** 2 },
+				uBar: { value: win.bar },
+				uSoft: { value: win.soft },
+			},
 			transparent: true,
-			opacity: spec.screen.glassOpacity,
+			blending: THREE.AdditiveBlending,
 			depthWrite: false,
-			dithering: true,
 		}),
 	);
 	const screenGlass = new THREE.Mesh(screenGeo, glassMat);
-	// An explicit, borrowed environment lets glass use its own reflection
-	// strength; three otherwise replaces it with scene.environmentIntensity.
-	screenGlass.onBeforeRender = (_renderer, scene) => {
-		if (glassMat.envMap !== scene.environment) {
-			glassMat.envMap = scene.environment;
-			glassMat.needsUpdate = true;
-		}
-	};
 	screenGlass.position.set(0, 0, spec.screen.z + spec.screen.glassOffset);
 	screenGlass.scale.y = 0.02;
 	screenGlass.renderOrder = 1;
@@ -431,6 +451,17 @@ export function buildCabinet(
 		antennas.push({ pivot, a: 0, av: 0, splay: -arm.side * arm.splay, side: arm.side });
 	}
 
+	// Щели на боку: без них правая стенка — самое большое пустое пятно модели.
+	// Утоплены в стенку, наружу торчит волос — ровно чтобы не мерцать с ней.
+	const { vents } = spec;
+	const ventGeo = keep(new THREE.BoxGeometry(0.012, vents.h, vents.w));
+	for (let i = 0; i < vents.count; i++) {
+		const z = vents.z + (i - (vents.count - 1) / 2) * vents.gap;
+		const vent = new THREE.Mesh(ventGeo, knob);
+		vent.position.set((spec.body.w / 2) * taperAt(z, spec) - 0.003, vents.y, z);
+		tilt.add(vent);
+	}
+
 	// Ножки — минимальные, только чтобы корпус не лежал на полу брюхом
 	const footGeo = keep(
 		new THREE.CylinderGeometry(spec.feet.rTop, spec.feet.rBot, spec.feet.h, 20),
@@ -458,6 +489,7 @@ export function buildCabinet(
 		screen,
 		screenMat,
 		screenGlass,
+		glassMat,
 		glow,
 		antennas,
 		antennaGroup,
