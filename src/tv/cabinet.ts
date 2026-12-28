@@ -84,146 +84,10 @@ function bulgeScreen(geo: THREE.BufferGeometry, amount: number, power: number): 
 	geo.computeVertexNormals();
 }
 
-/* ── Шероховатость корпуса ──────────────────────────────────────────────
- *
- * Клеточный шум, он же Вороной: по плитке рассыпаны точки, высота в текселе —
- * расстояние до ближайшей. Там, где две точки равноудалены, идёт складка, и
- * складка эта резкая — потому поверхность и читается зернистой.
- *
- * Первым тут стояло сглаженное значение-шум, и оно давало мутную кашу:
- * интерполяция Эрмита округляет всё до мягких бугров, у которых нет граней,
- * а без граней нормаль меняется плавно и блик по ней не дробится, а
- * размазывается. Клеточный шум даёт ровно то, чего не хватало, — края.
- *
- * Точки берутся из 3×3 соседних ячеек: ближайшая может лежать и в соседней.
- * Индекс ячейки замыкается по модулю, а координата точки считается от
- * незамкнутого индекса — так плитка сходится сама с собой без разрыва поля.
- */
+// Детерминированная случайность для потёртостей: один коммит — одна картинка.
 function latticeHash(x: number, y: number, seed: number): number {
 	const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
 	return n - Math.floor(n);
-}
-
-function cellNoise(cells: number, seed: number): (u: number, v: number) => number {
-	if (!Number.isInteger(cells)) {
-		return (u, v) => {
-			const x = u * cells;
-			const y = v * cells;
-			const xi = Math.floor(x);
-			const yi = Math.floor(y);
-			let best = 4;
-			for (let j = -1; j <= 1; j++)
-				for (let i = -1; i <= 1; i++) {
-					const cx = xi + i;
-					const cy = yi + j;
-					const wx = ((cx % cells) + cells) % cells;
-					const wy = ((cy % cells) + cells) % cells;
-					const fx = cx + latticeHash(wx, wy, seed);
-					const fy = cy + latticeHash(wx, wy, seed + 11);
-					const d = (fx - x) * (fx - x) + (fy - y) * (fy - y);
-					if (d < best) best = d;
-				}
-			return Math.min(1, Math.sqrt(best));
-		};
-	}
-	// Точки ячеек одинаковы для всех текселей. Считаем синусы один раз на
-	// ячейку, а не по 18 раз на каждый тексель каждого масштаба.
-	// Float64 сохраняет точность прежнего расчёта и сам рисунок зерна.
-	// По соседней ячейке за краями плитки; cells бывает дробным в Look Lab.
-	const size = Math.ceil(cells) + 2;
-	const points = new Float64Array(size * size * 2);
-	for (let y = -1; y < size - 1; y++)
-		for (let x = -1; x < size - 1; x++) {
-			const i = ((y + 1) * size + x + 1) * 2;
-			const wx = ((x % cells) + cells) % cells;
-			const wy = ((y % cells) + cells) % cells;
-			points[i] = x + latticeHash(wx, wy, seed);
-			points[i + 1] = y + latticeHash(wx, wy, seed + 11);
-		}
-	return (u, v) => {
-		const x = u * cells;
-		const y = v * cells;
-		const xi = Math.floor(x);
-		const yi = Math.floor(y);
-		let best = 4;
-		for (let j = -1; j <= 1; j++) {
-			for (let i = -1; i <= 1; i++) {
-				const cx = xi + i;
-				const cy = yi + j;
-				const p = ((cy + 1) * size + cx + 1) * 2;
-				const fx = points[p]!;
-				const fy = points[p + 1]!;
-				const d = (fx - x) * (fx - x) + (fy - y) * (fy - y);
-				if (d < best) best = d;
-			}
-		}
-		return Math.min(1, Math.sqrt(best));
-	};
-}
-
-/**
- * Карта нормалей шероховатости.
- *
- * Высота — клеточный шум двух масштабов плюс щепоть попиксельного шума: он
- * сидит на самом мелком масштабе, какой вообще есть у текстуры, и добавляет
- * ту микрозернистость, которой не даст никакая решётка.
- *
- * Нормаль — наклон поля по X и Y конечными разностями, третья компонента
- * единица, всё нормируется и пакуется в RGB сдвигом на половину. Соседи
- * берутся по модулю стороны: иначе по краю плитки нормаль ломается, и шов
- * видно именно на бликах — там, где эта карта и работает.
- */
-export function grainTexture(spec: GrainSpec): THREE.CanvasTexture {
-	const S = spec.size;
-	const c = document.createElement('canvas');
-	c.width = c.height = S;
-	const ctx = c.getContext('2d')!;
-
-	const h = new Float32Array(S * S);
-	const coarse = cellNoise(spec.cells, 1);
-	const fine = cellNoise(spec.cells * 2, 5);
-	for (let y = 0; y < S; y++) {
-		for (let x = 0; x < S; x++) {
-			const u = x / S;
-			const v = y / S;
-			h[y * S + x] = coarse(u, v) * 0.6 + fine(u, v) * 0.28 + latticeHash(x, y, 17) * 0.12;
-		}
-	}
-
-	const img = ctx.createImageData(S, S);
-	const d = img.data;
-	const wrap = (i: number): number => ((i % S) + S) % S;
-	for (let y = 0; y < S; y++) {
-		for (let x = 0; x < S; x++) {
-			const dx = (h[y * S + wrap(x + 1)]! - h[y * S + wrap(x - 1)]!) * spec.relief;
-			const dy = (h[wrap(y + 1) * S + x]! - h[wrap(y - 1) * S + x]!) * spec.relief;
-			const len = Math.hypot(dx, dy, 1);
-			const o = (y * S + x) * 4;
-			d[o] = Math.round((-dx / len) * 127.5 + 127.5);
-			d[o + 1] = Math.round((-dy / len) * 127.5 + 127.5);
-			d[o + 2] = Math.round((1 / len) * 127.5 + 127.5);
-			d[o + 3] = 255;
-		}
-	}
-	ctx.putImageData(img, 0, 0);
-
-	const tex = new THREE.CanvasTexture(c);
-	tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-	tex.repeat.set(spec.repeat, spec.repeat);
-	// Карта нормалей — не цвет: через передаточную функцию её гнать нельзя,
-	// иначе наклоны поедут и рельеф станет несимметричным.
-	tex.colorSpace = THREE.NoColorSpace;
-	// Бок корпуса виден под скользящим углом, и без анизотропии зерно там
-	// замывается мипмапом в гладкую полосу — ровно там, где оно нужнее всего.
-	//
-	// Шестнадцать, а не восемь: на развороте в три четверти бок сжат по
-	// горизонтали примерно всемеро против своей высоты, и восьми ступеней
-	// хватало только пока зерно было вдвое крупнее. Стоило удвоить repeat —
-	// бок вылизался в гладкий пластик при живом зерне на фасаде и крышке.
-	// three сам обрежет число по возможностям видеокарты, так что просить
-	// больше, чем она умеет, безопасно.
-	tex.anisotropy = 16;
-	return tex;
 }
 
 /** Derivatives of a wrapped height field; colour and normals share UVs. */
@@ -364,19 +228,11 @@ export function buildCabinet(
 	);
 	taperShell(shellGeo, spec);
 
-	/* Шероховатость — только корпусу. Рамка, ручки и хром остаются гладкими:
-	   это разные материалы, и красить их одним зерном значит стирать разницу.
-
-	   Лак поверх (clearcoat) нарочно остаётся ровным: у крашеного бакелита
-	   шероховатая краска под гладкой плёнкой, и блик обязан скользить по
-	   плёнке, а не дробиться о зерно.
+	/* Потёртости — всему формованному пластику: корпусу, рамке, ручкам и
+	   вилке. Хром и шнур остаются собой: это другие материалы.
 
 	   Касательные под карту нормалей three считает производными в шейдере,
 	   поэтому атрибут tangent геометрии не нужен. */
-	if (grain.scale > 0 && grain.wear.strength === 0) {
-		shell.normalMap = keep(grainTexture(grain));
-		shell.normalScale.setScalar(grain.scale);
-	}
 	if (grain.wear.strength > 0) {
 		const wear = plasticWear(grain);
 		shell.map = keep(wear.color);
