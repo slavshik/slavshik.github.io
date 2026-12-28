@@ -14,7 +14,9 @@ test('стенд облика живой, ползунок формы перес
 	});
 	page.on('pageerror', (e) => errors.push(String(e)));
 
-	await page.goto('/lab/look.html');
+	// Неподвижный режим: стенд рисует только изменения. Непрерывный цикл на
+	// программном GPU съедал все тридцать секунд теста и валил публикацию.
+	await page.goto('/lab/look.html?aqa=1');
 	await page.waitForSelector('#stage canvas');
 
 	// Ползунки строятся из схемы над спекой: нет их — не собралась панель

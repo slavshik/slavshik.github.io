@@ -818,7 +818,9 @@
       if (!frozen) requestRender();
 
       frames++;
-      if (now - hudAt > 500) {
+      // В Frozen mode кадров мало, и следующего можно не дождаться: телеметрия
+      // обязана отразить каждый.
+      if (frozen || now - hudAt > 500) {
         const info = renderer.info.render;
         hud.textContent =
           `fps ${Math.round((frames * 1000) / (now - hudAt))}\n` +
