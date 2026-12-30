@@ -34,6 +34,15 @@ if (pageAssets.length === 0) {
 	process.exit(1);
 }
 
+// Картинки из CSS — тоже вес страницы. Мелкие vite вклеивает в сам CSS, и
+// тогда их тут нет: они уже посчитаны. Подросшая уедет отдельным файлом.
+const pageCss = pageAssets.filter((f) => f.endsWith('.css'));
+for (const f of pageCss)
+	for (const m of readFileSync(join(DIST, 'assets', f), 'utf8').matchAll(
+		/url\(["']?\/assets\/([\w.-]+)/g,
+	))
+		if (!pageAssets.includes(m[1])) pageAssets.push(m[1]);
+
 const assets = readdirSync(join(DIST, 'assets'));
 const tvAsset = assets.find((f) => /^tv-.*\.js$/.test(f));
 if (!tvAsset) {

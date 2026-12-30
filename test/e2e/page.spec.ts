@@ -79,6 +79,26 @@ test.describe('страница', () => {
 		]);
 	});
 
+	// Снимки обоев не стерегут: линия бледнее цветового порога Playwright, и
+	// пропажу узора он сочтёт тем же самым пикселем.
+	test('обои лежат под страницей и в светлой, и в тёмной теме', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto('/?aqa=1');
+		for (const colorScheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme });
+			const tile = await page.evaluate(async () => {
+				const url = /url\("([^"]+)"\)/.exec(
+					getComputedStyle(document.body).backgroundImage,
+				);
+				const img = new Image();
+				img.src = url?.[1] ?? '';
+				await img.decode();
+				return img.naturalWidth;
+			});
+			expect(tile).toBe(284);
+		}
+	});
+
 	test('страница работает без JavaScript', async ({ browser, baseURL }) => {
 		const context = await browser.newContext({ javaScriptEnabled: false });
 		try {

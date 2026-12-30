@@ -16,7 +16,7 @@ DOCKER   := docker run --rm -v "$(CURDIR)":/repo -v /repo/node_modules -w /repo
 
 .DEFAULT_GOAL := help
 .PHONY: help install dev lan tailscale preview lab look og-lab render check test unit e2e e2e-update \
-        baselines size syntax build og sitemap format lint stats
+        baselines size syntax build og wallpaper sitemap format lint stats
 
 help: ## Показать этот список
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -125,6 +125,10 @@ og: build ## Перегенерировать og.png из lab/og.html
 	  --wait-for-selector='html[data-tv=ready]' \
 	  "http://localhost:4174/lab/og.html" public/og.png
 	@echo "og.png перерисован — проверь глазами перед коммитом"
+
+wallpaper: ## Перерисовать обои страницы
+	node scripts/wallpaper.mjs
+	@echo "  обои перерисованы — посмотри в обеих темах; эталоны — с --update-snapshots=all"
 
 sitemap: ## Проставить в sitemap.xml сегодняшнюю дату
 	@today=$$(date +%F); \

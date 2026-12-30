@@ -21,6 +21,9 @@ body {
      Значение по умолчанию = день, оно же работает без JS. */
 	--accent: #2f6b57;
 
+	/* Обои: одна полупрозрачная плитка на обе темы, см. scripts/wallpaper.mjs */
+	--wallpaper: url('./wallpaper.png');
+
 	--serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
 	--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -46,7 +49,9 @@ body {
 }
 
 body {
-	background: var(--paper);
+	background-color: var(--paper);
+	background-image: var(--wallpaper);
+	background-size: 142px 82px;
 	color: var(--ink);
 	font-family: var(--serif);
 	min-height: 100vh;
